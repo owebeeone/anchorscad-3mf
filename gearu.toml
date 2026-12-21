@@ -1,0 +1,18 @@
+[project]
+name = "anchorscad-3mf"
+branch = "main"
+remote = "origin"
+tag_prefix = "v"
+github_repo = "owebeeone/anchorscad-3mf"
+
+[python]
+manifest = "pyproject.toml"
+version = "static"
+
+[release]
+checks = [
+  ["uvx", "--from", "uv>=0.14.0", "uv", "run", "--no-project", "--with-editable", ".[test]", "--with", "pytest", "--python", "3.10", "python", "-m", "pytest", "-q"],
+  ["uvx", "--from", "uv>=0.14.0", "uv", "run", "--no-project", "--with-editable", ".[test]", "--with", "pytest", "--python", "3.15", "python", "-m", "pytest", "-q"],
+  ["uv", "build", "--out-dir", "dist"],
+]
+
