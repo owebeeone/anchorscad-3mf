@@ -11,6 +11,10 @@ requires-python = ">=3.10"
 license = "LGPL-2.1-or-later"
 dependencies = ["numpy>=1.24", "numpy-stl>=3.2", "lxml>=4.6", "datatrees>=0.3.6", "xdatatrees>=0.1.3"]
 
+[project.urls]
+Homepage = "https://github.com/owebeeone/anchorscad-3mf"
+Issues = "https://github.com/owebeeone/anchorscad-3mf/issues"
+
 [project.scripts]
 stl-to-3mf = "anchorscad_lib.threemf.stl_to_3mf:main"
 

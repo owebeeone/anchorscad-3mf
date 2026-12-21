@@ -1,20 +1,99 @@
 # AnchorSCAD 3MF
 
-Read and write portable 3MF assemblies with NumPy and XDataTrees. Edit part names
-and filament slots in existing OrcaSlicer projects without a CAD runtime.
+Combine aligned STL files into a single multi-material 3MF, or build an
+assembly directly from Python arrays. Keep the material regions together
+and give each one a name and display colour.
 
-## Install from a checkout
-
-Python 3.10 or later is required. From this directory run:
+**Quick start** with two STL files that share an origin and use millimetres
 
 ```sh
-uv sync --extra test
-uv run python examples/portable.py sample.3mf
+stl-to-3mf body.stl cap.stl assembly.3mf
 ```
 
-For a shared virtual environment use `uv pip install -e .`. The distribution
-is `anchorscad-3mf` and its Python namespace is `anchorscad_lib.threemf`.
-The library has no dependency on AnchorSCAD, Python OpenSCAD or Manifold.
+The result is one build item with two aligned meshes. Choose the output
+that fits your workflow.
+
+| Goal | Use |
+| --- | --- |
+| Share geometry, material names and colours | Portable 3MF |
+| Preselect filament slots for new geometry | OrcaSlicer template |
+| Change an existing project's part names or slots | OrcaSlicer project editor |
+
+## Installation
+
+Requires Python 3.10 or later. The library runs independently of AnchorSCAD
+and Python OpenSCAD. Manifold 4 is optional for overlap checking.
+
+Install a published version into a Python environment with pip, or install
+the command as a standalone uv tool. Choose one.
+
+```sh
+python -m pip install anchorscad-3mf
+uv tool install anchorscad-3mf
+```
+
+For overlap checking, use `"anchorscad-3mf[validation]"` as the package name.
+For an unreleased checkout, run these commands from the repository root.
+
+```sh
+python -m pip install -e ".[validation]"
+stl-to-3mf --help
+```
+
+## Convert several STLs to one 3MF
+
+Use `stl-to-3mf` or `python -m anchorscad_lib.threemf.stl_to_3mf`.
+Put the output filename after all inputs. The command refuses to overwrite
+existing files. Each input becomes a mesh, with matching coordinates stored
+once per file. Triangle order and winding are preserved.
+
+The first command uses filenames as material names. The second assigns names
+and colours. The third uses the JSON map below and an existing Orca project.
+
+```sh
+stl-to-3mf body.stl cap.stl assembly.3mf
+stl-to-3mf body.stl cap.stl named.3mf --name Housing --material body.stl=Rigid --material cap.stl=Seal --color "Rigid=#4169E1" --color "Seal=#DC143C"
+stl-to-3mf body.stl cap.stl project.3mf --map materials.json --template printer.3mf --filament Rigid=1 --match-colors
+```
+
+Example `materials.json`:
+
+```json
+{
+  "materials": {"body.stl": "Rigid", "cap.stl": "Seal"},
+  "colors": {"Rigid": "#4169E1", "Seal": "#DC143C"},
+  "filaments": {"Rigid": 1}
+}
+```
+
+Both ASCII and binary STLs are supported. The converter preserves coordinates
+and assumes millimetres. It does not arrange, scale or repair meshes.
+
+Without a map the file stem names each material and display colours are generated.
+Use the input path or an unambiguous filename as a key. Assign several files to
+one material by explicitly giving them the same label. Command-line options override
+matching JSON keys. Filaments require a template. When matching colours, supply
+actual colours or explicit slots for all materials. Generated preview colours
+are never used for automated allocation. British spelling is accepted for
+`--colour` and `--match-colours`.
+
+For Python callers, import `stl_to_3mf` from `anchorscad_lib.threemf.stl_to_3mf`
+and pass a sequence of paths, an output path and optional `materials`, `colors`
+and `filaments` dictionaries. The optional `template` is an `OrcaProject`.
+
+### Optional overlap validation
+
+```sh
+stl-to-3mf body.stl cap.stl checked.3mf --check-overlap
+```
+
+Install the `validation` extra to use this feature. Python callers pass
+`check_overlap=True`. Manifold 4 checks the input solids before writing.
+Different materials may touch. A positive intersection volume fails conversion
+with both filenames, material names and the shared volume in cubic millimetres.
+The check skips pairs assigned to the same material. It neither unions them
+nor repairs them. Results are subject to mesh precision and Manifold's
+geometric tolerance. Without this flag, conversion does not import Manifold.
 
 ## Make and inspect a portable file
 
@@ -24,7 +103,9 @@ from anchorscad_lib.threemf import Region, read_model, write_3mf
 vertices = [[0, 0, 0], [10, 0, 0], [0, 10, 0], [0, 0, 10]]
 faces = [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]]
 body = Region(vertices, faces, "Body", "#4169E1")
-write_3mf([body], "body.3mf", name="Housing")
+seal = Region([[x + 15, y, z] for x, y, z in vertices], faces, "Seal", "#DC143C")
+regions = [body, seal]
+write_3mf(regions, "body.3mf", name="Housing")
 model = read_model("body.3mf")
 print(model.resources.materials.entries[0].name)
 print(model.resources.objects[0].mesh.vertices.vertices)
@@ -39,16 +120,49 @@ file. Use a new path to keep previous output.
 The file has one build item. Repeated material names share a resource and must
 have the same RGB display colour. Distinct names may use the same colour.
 An unnamed region has no binding. Display colours do not select filament slots.
-See [the two-region example](examples/portable.py).
+See [the two-region example](https://github.com/owebeeone/anchorscad-3mf/blob/main/examples/portable.py).
 
 The XDataTrees schema adapts the mesh collectors from XDataTrees tests.
 The reader targets this writer's single-build core subset. It does not evaluate
 external meshes, apply transforms or preserve arbitrary vendor extensions
 through model reserialization. Use the project editor to retain slicer data.
 
+## Create a new model from an Orca template
+
+Use a trusted, unsliced project saved by OrcaSlicer. A single placeholder
+is enough. The template must contain a filament palette and printable area.
+Using the regions in the portable example:
+
+```python
+from anchorscad_lib.threemf.orca import OrcaProject
+
+template = OrcaProject("printer.3mf")
+slots = template.write_model(regions, "fresh.3mf", name="Sample",
+                             filament_by_material={"Body": 1}, match_colors=True)
+print(slots)
+```
+
+This creates a new single-plate project. The printer, filament and process
+settings come from the project profile. All meshes come from the caller.
+The assembly is centred on the bounding rectangle of the printable area
+and lowered to the bed. Check fit, printer settings and filament suitability
+in Orca before slicing. Old thumbnails, plate overrides and transforms are
+discarded. The source application and version markers identify the dialect.
+
+Explicit slot assignments win. Unambiguous matching part names in the template come
+next. By default any remaining names cause an error. With `match_colors=True`
+the writer greedily pairs the closest RGB colours, preferring previously
+unused colours and slots. It never checks polymer compatibility or physical
+spool availability. Use explicit mappings to share a slot between names.
+Repeated regions with the same name share a slot. Slots are one-based.
+
+With a Python OpenSCAD version that supports template export, use
+`write_3mf(model, "fresh.3mf", template=template, match_colors=True)` from
+`pythonopenscad.threemf`. Pass the original lazy union with named materials.
+
 ## Inspect and edit an OrcaSlicer project
 
-Use an unsliced Orca project with model and project settings. First list
+Use an unsliced Orca project with model and project settings. From a source checkout, first list
 the object IDs, part IDs and one-based palette slots. For a file containing
 object 5, part 1 and slot 2, the second command creates an edited copy.
 
@@ -78,92 +192,12 @@ Only open trusted project files. The editor does not limit archive expansion.
 
 ```sh
 uv run --locked --extra test python -m pytest -q
+uv run python examples/portable.py sample.3mf
 uv build
 ```
 
-See [release instructions](RELEASE.md) and [Gearu configuration](gearu.toml).
+See [release instructions](https://github.com/owebeeone/anchorscad-3mf/blob/main/RELEASE.md) and [Gearu configuration](https://github.com/owebeeone/anchorscad-3mf/blob/main/gearu.toml).
 
-## Create a new model from an Orca template
+## Licence
 
-Use a trusted, unsliced project saved by OrcaSlicer. A single placeholder
-is enough. The template must contain a filament palette and printable area.
-Using the regions in the portable example:
-
-```python
-from anchorscad_lib.threemf.orca import OrcaProject
-
-template = OrcaProject("printer.3mf")
-slots = template.write_model(regions, "fresh.3mf", name="Sample",
-                             filament_by_material={"Body": 1}, match_colors=True)
-print(slots)
-```
-
-This creates a new single-plate project. The printer, filament and process
-settings come from the project profile. All meshes come from the caller.
-The assembly is centred on the bounding rectangle of the printable area
-and lowered to the bed. Check fit, printer settings and filament suitability
-in Orca before slicing. Old thumbnails, plate overrides and transforms are
-discarded. The source application and version markers identify the dialect.
-
-Explicit names win. Unambiguous matching part names in the template come
-next. By default any remaining names cause an error. With `match_colors=True`
-the writer greedily pairs the closest RGB colours, preferring previously
-unused colours and slots. It never checks polymer compatibility or physical
-spool availability. Use explicit mappings to share a slot between names.
-Repeated regions with the same name share a slot. Slots are one-based.
-
-From Python OpenSCAD use the same template with
-`write_3mf(model, "fresh.3mf", template=template, match_colors=True)` from
-`pythonopenscad.threemf`. Pass the original lazy union with named materials.
-
-## Convert several STLs to one 3MF
-
-Install the package or prefix the commands with `uv run`. The equivalent
-module entry point is `python -m anchorscad_lib.threemf.stl_to_3mf`.
-
-```sh
-stl-to-3mf body.stl cap.stl assembly.3mf
-stl-to-3mf body.stl cap.stl named.3mf --name Housing --material body.stl=Rigid --material cap.stl=Seal --color "Rigid=#4169E1" --color "Seal=#DC143C"
-stl-to-3mf body.stl cap.stl project.3mf --map materials.json --template printer.3mf --filament Rigid=1 --match-colors
-```
-
-Example `materials.json`:
-
-```json
-{
-  "materials": {"body.stl": "Rigid", "cap.stl": "Seal"},
-  "colors": {"Rigid": "#4169E1", "Seal": "#DC143C"},
-  "filaments": {"Rigid": 1}
-}
-```
-
-Each ASCII or binary STL becomes a mesh in its original coordinates, assumed
-to be millimetres. Exact duplicate coordinates are indexed within each file.
-This keeps triangle order and winding. Supply aligned inputs. The command
-does not repair geometry or test for intersections. Existing outputs are refused.
-
-Without a map the file stem names each material and display colours are generated.
-Use the input path or an unambiguous filename as a key. Assign several files to
-one material by explicitly giving them the same label. Repeated options override
-matching JSON keys. Filaments require a template. When matching colours, supply
-actual colours or explicit slots for all materials. Generated preview colours
-are never used for automated allocation. British spelling is accepted for
-`--colour` and `--match-colours`.
-
-For Python callers, import `stl_to_3mf` from `anchorscad_lib.threemf.stl_to_3mf`
-and pass a sequence of paths, an output path and optional `materials`, `colors`
-and `filaments` dictionaries. The optional `template` is an `OrcaProject`.
-
-### Optional overlap validation
-
-```sh
-uv run --extra validation stl-to-3mf body.stl cap.stl checked.3mf --check-overlap
-```
-
-Install `.[validation]` to use this feature outside uv. Python callers pass
-`check_overlap=True`. Manifold 4 checks the input solids before writing.
-Different materials may touch. A positive intersection volume fails conversion
-with both filenames, material names and the shared volume in cubic millimetres.
-The check skips pairs assigned to the same material. It neither unions them
-nor repairs them. Results are subject to mesh precision and Manifold's
-geometric tolerance. Without this flag, conversion does not import Manifold.
+[GNU Lesser General Public License, version 2.1 or later](https://github.com/owebeeone/anchorscad-3mf/blob/main/LICENSE).
