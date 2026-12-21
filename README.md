@@ -1,13 +1,28 @@
 # AnchorSCAD 3MF
 
-Combine aligned STL files into a single multi-material 3MF, or build an
-assembly directly from Python arrays. Keep the material regions together
-and give each one a name and display colour.
+AnchorSCAD 3MF is a **Python library and command-line tool** for working with
+multi-material 3MF files. Use the library to read and write meshes, build
+assemblies from NumPy arrays and edit OrcaSlicer projects. Use the
+`stl-to-3mf` command to combine aligned STL files into one printable assembly
+with named material regions.
 
-**Quick start** with two STL files that share an origin and use millimetres
+## Quick start
+
+**Command line** â€” create a portable file from two STLs that share an origin and use millimetres.
 
 ```sh
 stl-to-3mf body.stl cap.stl assembly.3mf
+```
+
+**Python** â€” inspect the meshes in a portable file created by the library.
+
+```python
+from anchorscad_lib.threemf import read_model
+
+model = read_model("assembly.3mf")
+for obj in model.resources.objects:
+    if obj.mesh is not None:
+        print(obj.name, len(obj.mesh.triangles.triangles), "triangles")
 ```
 
 The result is one build item with two aligned meshes. Choose the output
@@ -21,7 +36,8 @@ that fits your workflow.
 
 ## Installation
 
-Requires Python 3.10 or later. The library runs independently of AnchorSCAD
+Requires **Python 3.10 or later**. CI tests Python 3.10, 3.12 and 3.15.
+The library runs independently of AnchorSCAD
 and Python OpenSCAD. Manifold 4 is optional for overlap checking.
 
 Install a published version into a Python environment with pip, or install
@@ -39,6 +55,51 @@ For an unreleased checkout, run these commands from the repository root.
 python -m pip install -e ".[validation]"
 stl-to-3mf --help
 ```
+
+## Python API
+
+The distribution is `anchorscad-3mf`. Import the library as
+`anchorscad_lib.threemf`. The examples below cover
+[building a model](#make-and-inspect-a-portable-file),
+[using a template](#create-a-new-model-from-an-orca-template) and
+[editing an existing project](#inspect-and-edit-an-orcaslicer-project).
+
+| Module | Call | Result |
+| --- | --- | --- |
+| `anchorscad_lib.threemf` | `Region(vertices, triangles, material=None, color="#B0B0B0")` | One indexed mesh with optional material identity |
+| | `region.mesh()` | Validated vertex and index arrays wrapped in a schema mesh |
+| | `make_model(regions, name="Model")` | An in-memory XDataTrees model |
+| | `write_3mf(regions, filename, name="Model")` | A portable archive at the supplied path or binary stream |
+| | `read_model(filename)` | A model with resources and a build item |
+| `.stl_to_3mf` | `indexed_mesh(triangles)` | Unique points and face indices from an array shaped `(N, 3, 3)` |
+| | `validate_regions(paths, regions)` | Checks solids and cross-material intersections, raising `ValueError` on failure |
+| | `stl_to_3mf(stl_files, output, **options)` | Writes an assembly and returns a slot map for Orca output |
+| `.orca` | `OrcaProject(filename)` | An unsliced project with a `colors` palette |
+| | `project.parts()` | Part records with `object_id`, `part_id`, `name` and `filament` |
+| | `project.set_part(object_id, part_id, name=..., filament=...)` | Changes either or both fields in memory |
+| | `project.save(destination)` | A new copy with edited settings and original geometry |
+| | `project.write_model(regions, destination, **options)` | A new project with replacement geometry and a returned slot map |
+
+### Convert STL files from Python
+
+```python
+from anchorscad_lib.threemf.stl_to_3mf import stl_to_3mf
+
+stl_to_3mf(
+    ["body.stl", "cap.stl"], "housing.3mf",
+    name="Housing",
+    materials={"body.stl": "Rigid", "cap.stl": "Seal"},
+    colors={"Rigid": "#4169E1", "Seal": "#DC143C"},
+)
+```
+
+For direct XML access, `anchorscad_lib.threemf.schema.SPEC.serialize(model)`
+returns an lxml element. Its `deserialize(element)` counterpart returns a
+model and parser status. The mesh collectors expose NumPy arrays through
+`obj.mesh.vertices.vertices` and `obj.mesh.triangles.triangles`.
+The build item references the assembly by `model.build.item.objectid`.
+Each component references a mesh object by ID. Material bindings use a
+resource ID (`pid`) and a zero-based entry index (`pindex`).
 
 ## Convert several STLs to one 3MF
 
