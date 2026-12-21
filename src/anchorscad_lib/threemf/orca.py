@@ -133,8 +133,10 @@ class OrcaProject:
         import numpy as np
         from . import make_model, schema, _write_package
 
-        model = make_model(regions, name=name)
-        parts = model.resources.objects[:-1]
+        model = make_model(regions, name=name, slicer_references=True)
+        objects = {o.id: o for o in model.resources.objects}
+        assembly = objects[model.build.item.objectid]
+        parts = [objects[c.objectid] for c in assembly.components.entries]
         if any(p.pid is None for p in parts):
             raise ValueError("Each Orca region needs a material name")
         colors = {m.name: m.displaycolor for m in model.resources.materials.entries}
@@ -151,6 +153,8 @@ class OrcaProject:
         high = np.max([p.mesh.vertices.vertices.max(axis=0) for p in parts], axis=0)
         x, y = (bed.min(axis=0) + bed.max(axis=0) - low[:2] - high[:2]) / 2
         transform = f"1 0 0 0 1 0 0 0 1 {x} {y} {-low[2]}"
+        for item in model.build.items:
+            item.transform = transform
         generated = schema.SPEC.serialize(model)
         root = etree.Element("model", generated.attrib, nsmap={
             None: schema.ns.xml, "BambuStudio": "http://schemas.bambulab.com/package/2021"})
@@ -159,7 +163,6 @@ class OrcaProject:
         for node in template.findall("{*}metadata"):
             if node.get("name") in ("Application", "BambuStudio:3mfVersion"):
                 root.insert(0, copy(node))
-        root.find("{*}build/{*}item").set("transform", transform)
         config = etree.Element("config")
         oid = str(model.build.item.objectid)
         obj = etree.SubElement(config, "object", id=oid)
@@ -173,12 +176,21 @@ class OrcaProject:
         plate = etree.SubElement(config, "plate")
         _set(plate, "plater_id", 1)
         _set(plate, "locked", "false")
-        instance = etree.SubElement(plate, "model_instance")
-        _set(instance, "object_id", oid)
-        _set(instance, "instance_id", 0)
-        _set(instance, "identify_id", 1)
-        etree.SubElement(etree.SubElement(config, "assemble"), "assemble_item",
-                         object_id=oid, instance_id="0", transform=transform, offset="0 0 0")
+        assemble = etree.SubElement(config, "assemble")
+        for index, item in enumerate(model.build.items, 1):
+            ident = str(item.objectid)
+            if item.printable == 0:
+                ref = etree.Element("object", id=ident)
+                config.insert(config.index(plate), ref)
+                _set(ref, "name", objects[item.objectid].name)
+                entry = etree.SubElement(ref, "part", id=ident, subtype="normal_part")
+                _set(entry, "name", objects[item.objectid].name)
+            instance = etree.SubElement(plate, "model_instance")
+            _set(instance, "object_id", ident)
+            _set(instance, "instance_id", 0)
+            _set(instance, "identify_id", index)
+            etree.SubElement(assemble, "assemble_item", object_id=ident,
+                             instance_id="0", transform=transform, offset="0 0 0")
         _write_package(root, destination, extras={
             PROJECT: settings, SETTINGS: etree.tostring(config, encoding="utf-8", xml_declaration=True)})
         return slots

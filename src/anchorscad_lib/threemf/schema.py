@@ -112,8 +112,20 @@ class Resources:
 
 
 @xdatatree
+class BuildItem:
+    objectid: int = attr()
+    printable: int = attr(default=None)
+    transform: str = attr(default=None)
+
+
+@xdatatree
 class Build:
-    item: Component = child(ename="item")
+    items: list[BuildItem] = child(ename="item")
+
+    @property
+    def item(self):
+        """The primary printable assembly."""
+        return self.items[0]
 
 
 @xdatatree

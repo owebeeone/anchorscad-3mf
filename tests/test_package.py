@@ -111,3 +111,37 @@ def test_explicit_mapping_and_missing(template, tmp_path):
 def test_slot_shortage(template, tmp_path):
     with pytest.raises(ValueError, match="Too few"):
         template.write_model([Region(V, F, n) for n in "ABC"], tmp_path / "out.3mf", match_colors=True)
+
+
+@pytest.mark.parametrize("mode", ["portable", "slicer", "template"])
+def test_references(tmp_path, template, mode):
+    path = tmp_path / "refs.3mf"
+    refs = [Region(V + n, F, f"Anchor {n}", printable=False) for n in (4, 12)]
+    regions = [refs[0], Region(V, F, "Body"), refs[1]]
+    if mode == "template":
+        assert template.write_model(regions, path) == {"Body": 2}
+        with ZipFile(path) as archive:
+            cfg = etree.fromstring(archive.read(SETTINGS))
+            assert len(cfg.findall("plate/model_instance")) == 3
+            assert len(cfg.findall("assemble/assemble_item")) == 3
+            assert len(cfg.findall("object")) == 3
+    else:
+        write_3mf(regions, path, slicer_references=mode == "slicer")
+    doc = read_model(path)
+    part, assembly, a, b = doc.resources.objects
+    assert [c.objectid for c in assembly.components.entries] == [part.id]
+    assert doc.build.item.objectid == assembly.id
+    assert a.pid is b.pid is None
+    assert [a.name, b.name] == ["Anchor 4", "Anchor 12"]
+    assert len(doc.resources.materials.entries) == 1
+    if mode == "portable":
+        assert a.type == b.type == "other"
+        assert len(doc.build.items) == 1
+    else:
+        assert [(item.objectid, item.printable) for item in doc.build.items[1:]] == [
+            (a.id, 0), (b.id, 0)]
+        assert all(i.transform == doc.build.item.transform for i in doc.build.items)
+        if mode == "template":
+            assert list(map(float, doc.build.item.transform.split()[-3:])) == [109, 99, 0]
+    with pytest.raises(ValueError, match="No printable"):
+        write_3mf(refs, path)

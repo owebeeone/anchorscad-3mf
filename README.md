@@ -66,10 +66,10 @@ The distribution is `anchorscad-3mf`. Import the library as
 
 | Module | Call | Result |
 | --- | --- | --- |
-| `anchorscad_lib.threemf` | `Region(vertices, triangles, material=None, color="#B0B0B0")` | One indexed mesh with optional material identity |
+| `anchorscad_lib.threemf` | `Region(vertices, triangles, material=None, color="#B0B0B0", printable=True)` | One indexed mesh with optional material identity |
 | | `region.mesh()` | Validated vertex and index arrays wrapped in a schema mesh |
-| | `make_model(regions, name="Model")` | An in-memory XDataTrees model |
-| | `write_3mf(regions, filename, name="Model")` | A portable archive at the supplied path or binary stream |
+| | `make_model(regions, name="Model", slicer_references=False)` | An in-memory XDataTrees model |
+| | `write_3mf(regions, filename, name="Model", slicer_references=False)` | A portable archive at the supplied path or binary stream |
 | | `read_model(filename)` | A model with resources and a build item |
 | `.stl_to_3mf` | `indexed_mesh(triangles)` | Unique points and face indices from an array shaped `(N, 3, 3)` |
 | | `validate_regions(paths, regions)` | Checks solids and cross-material intersections, raising `ValueError` on failure |
@@ -184,9 +184,25 @@ An unnamed region has no binding. Display colours do not select filament slots.
 See [the two-region example](https://github.com/owebeeone/anchorscad-3mf/blob/main/examples/portable.py).
 
 The XDataTrees schema adapts the mesh collectors from XDataTrees tests.
-The reader targets this writer's single-build core subset. It does not evaluate
+The reader targets this writer's single printable assembly subset. It does not evaluate
 external meshes, apply transforms or preserve arbitrary vendor extensions
 through model reserialization. Use the project editor to retain slicer data.
+
+## Nonprintable references
+
+Add `Region(vertices, faces, "Anchor", printable=False)` beside the printable
+regions. The name labels a helper, with no material or filament assignment.
+At least one printable region is required. Helpers never become assembly components.
+
+By default, helpers are stored as unbuilt objects of type `other`. For
+OrcaSlicer and PrusaSlicer, pass `slicer_references=True` to `write_3mf`
+or `make_model` to include them as separate items with `printable="0"`.
+Orca templates do this automatically and apply the assembly placement to
+every helper. Read all items via `model.build.items`. The primary assembly
+remains accessible via `model.build.item`.
+
+Other readers may ignore the flag and print these objects. Verify the
+slice preview and move the objects together to retain alignment.
 
 ## Create a new model from an Orca template
 

@@ -15,6 +15,7 @@ class Region:
     triangles: np.ndarray
     material: str | None = None
     color: str = "#B0B0B0"
+    printable: bool = True
 
     def mesh(self):
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", self.color):
@@ -31,10 +32,13 @@ class Region:
         return xml.Mesh(xml.Vertices(points), xml.Triangles(faces))
 
 
-def make_model(regions, *, name="Model"):
+def make_model(regions, *, name="Model", slicer_references=False):
     """One assembly, sharing material resources by name."""
-    palette, objects = {}, []
+    palette, objects, references = {}, [], []
     for region in regions:
+        if not region.printable:
+            references.append(region)
+            continue
         label = region.material
         obj = xml.Object(len(objects) + 2, label or f"Region {len(objects)+1}", mesh=region.mesh())
         if label:
@@ -49,7 +53,15 @@ def make_model(regions, *, name="Model"):
     materials = xml.BaseMaterials(1, bases) if bases else None
     parts = xml.Components([xml.Component(o.id) for o in objects])
     assembly = xml.Object(len(objects) + 2, name, components=parts)
-    return xml.Model(xml.Resources(materials, [*objects, assembly]), xml.Build(xml.Component(assembly.id)))
+    objects.append(assembly)
+    items = [xml.BuildItem(assembly.id)]
+    for i, ref in enumerate(references, 1):
+        obj = xml.Object(assembly.id + i, ref.material or f"Reference {i}",
+                         type="model" if slicer_references else "other", mesh=ref.mesh())
+        objects.append(obj)
+        if slicer_references:
+            items.append(xml.BuildItem(obj.id, printable=0))
+    return xml.Model(xml.Resources(materials, objects), xml.Build(items))
 
 
 def parse_xml(data):
@@ -65,14 +77,16 @@ def read_model(filename):
         root = parse_xml(archive.read("3D/3dmodel.model"))
     if root.tag != f"{{{xml.ns.xml}}}model":
         raise ValueError("Expected a 3MF core model")
-    if root.get("requiredextensions") or len(root.findall("{*}build/{*}item")) != 1:
-        raise ValueError("Expected a single build item without required extensions")
+    items = root.findall("{*}build/{*}item")
+    if (root.get("requiredextensions") or not items or items[0].get("printable") == "0"
+            or any(item.get("printable") != "0" for item in items[1:])):
+        raise ValueError("Expected a single printable build item without required extensions")
     return xml.SPEC.deserialize(root)[0]
 
 
-def write_3mf(regions, filename, *, name="Model"):
+def write_3mf(regions, filename, *, name="Model", slicer_references=False):
     """Write a portable package with coordinates in millimetres."""
-    root = xml.SPEC.serialize(make_model(regions, name=name))
+    root = xml.SPEC.serialize(make_model(regions, name=name, slicer_references=slicer_references))
     _write_package(root, filename)
 
 
