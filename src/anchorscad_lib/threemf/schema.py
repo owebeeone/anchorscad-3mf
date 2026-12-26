@@ -2,11 +2,14 @@
 from xdatatrees import Attribute, Element, XmlNamespaces, XmlSerializationSpec, xdatatree, xfield
 
 # Mesh types adapted from XDataTrees tests/xdatatree_test.py.
+from lxml import etree
 import numpy as np
 from datatrees import datatree, dtfield
 from xdatatrees import ValueCollector
 
-ns = XmlNamespaces(xml="http://schemas.microsoft.com/3dmanufacturing/core/2015/02")
+# The "ad" namespace is AnchorSCAD's own. Other programs must ignore it.
+ns = XmlNamespaces(xml="http://schemas.microsoft.com/3dmanufacturing/core/2015/02",
+                   ad="https://github.com/owebeeone/anchorscad-3mf/components/1")
 attr = xfield(ftype=Attribute, xmlns=None)
 child = xfield(ftype=Element, xmlns=ns.xml)
 
@@ -84,6 +87,35 @@ class BaseMaterials:
 
 
 @xdatatree
+class ComponentLabel:
+    """Describes a component. Data is JSON text."""
+    id: str = attr()
+    label: str = attr(default=None)
+    data: str = attr(default=None)
+
+
+@xdatatree
+class OntologyNode:
+    name: str = attr()
+    data: str = attr()
+
+
+@xdatatree
+class OntologyEdge:
+    """A name and one that is broader."""
+    name: str = attr()
+    broader: str = attr()
+
+
+@xdatatree
+class Annotations:
+    components: list[ComponentLabel] = xfield(ftype=Element, xmlns=ns.ad, ename="component")
+    nodes: list[OntologyNode] = xfield(ftype=Element, xmlns=ns.ad, ename="node")
+    edges: list[OntologyEdge] = xfield(ftype=Element, xmlns=ns.ad, ename="edge")
+    ontology: int = attr(default=None)
+
+
+@xdatatree
 class Component:
     objectid: int = attr()
 
@@ -103,11 +135,13 @@ class Object:
     pindex: int = attr(default=None)
     mesh: Mesh = child(ename="mesh", default=None)
     components: Components = child(ename="components", default=None)
+    component: str = xfield(ftype=Attribute, xmlns=ns.ad, default=None, doc="Component id")
 
 
 @xdatatree
 class Resources:
     materials: BaseMaterials = child(ename="basematerials")
+    annotations: Annotations = xfield(ftype=Element, xmlns=ns.ad, ename="annotations", default=None)
     objects: list[Object] = child(ename="object")
 
 
@@ -135,4 +169,11 @@ class Model:
     unit: str = attr(default="millimeter")
 
 
-SPEC = XmlSerializationSpec(Model, "model", ns)
+class _Spec(XmlSerializationSpec):
+    def serialize(self, *args, **kwds):
+        root = super().serialize(*args, **kwds)
+        etree.cleanup_namespaces(root)  # Only models with components need "ad".
+        return root
+
+
+SPEC = _Spec(Model, "model", ns)

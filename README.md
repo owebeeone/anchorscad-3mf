@@ -66,11 +66,12 @@ The distribution is `anchorscad-3mf`. Import the library as
 
 | Module | Call | Result |
 | --- | --- | --- |
-| `anchorscad_lib.threemf` | `Region(vertices, triangles, material=None, color="#B0B0B0", printable=True)` | One indexed mesh with optional material identity |
+| `anchorscad_lib.threemf` | `Region(vertices, triangles, material=None, color="#B0B0B0", printable=True, component=None)` | One indexed mesh with optional material identity and component id |
 | | `region.mesh()` | Validated vertex and index arrays wrapped in a schema mesh |
-| | `make_model(regions, name="Model", slicer_references=False)` | An in-memory XDataTrees model |
-| | `write_3mf(regions, filename, name="Model", slicer_references=False)` | A portable archive at the supplied path or binary stream |
+| | `make_model(regions, name="Model", slicer_references=False, annotations=None)` | An in-memory XDataTrees model |
+| | `write_3mf(regions, filename, name="Model", slicer_references=False, annotations=None)` | A portable archive at the supplied path or binary stream |
 | | `read_model(filename)` | A model with resources and a build item |
+| | `read_annotations(model)` | What the file says about its components, as plain data, or `None`. Pass the same form to `annotations` to write it |
 | `.stl_to_3mf` | `indexed_mesh(triangles)` | Unique points and face indices from an array shaped `(N, 3, 3)` |
 | | `validate_regions(paths, regions)` | Checks solids and cross-material intersections, raising `ValueError` on failure |
 | | `stl_to_3mf(stl_files, output, **options)` | Writes an assembly and returns a slot map for Orca output |

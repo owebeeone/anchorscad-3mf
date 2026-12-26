@@ -1,5 +1,6 @@
 """Read and write single-build portable meshes without a CAD or slicer runtime."""
 from dataclasses import dataclass
+import json
 import re
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -16,6 +17,7 @@ class Region:
     material: str | None = None
     color: str = "#B0B0B0"
     printable: bool = True
+    component: str | None = None  # The id of the thing that it is part of.
 
     def mesh(self):
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", self.color):
@@ -32,36 +34,88 @@ class Region:
         return xml.Mesh(xml.Vertices(points), xml.Triangles(faces))
 
 
-def make_model(regions, *, name="Model", slicer_references=False):
-    """One assembly, sharing material resources by name."""
-    palette, objects, references = {}, [], []
+def make_model(regions, *, name="Model", slicer_references=False, annotations=None):
+    """One assembly, sharing material resources by name.
+
+    With ``annotations``, each component is an object that holds its regions. See
+    ``read_annotations`` for their form.
+    """
+    labels = (annotations or {}).get("components", {})
+    palette, objects, references, groups = {}, [], [], {}
     for region in regions:
         if not region.printable:
             references.append(region)
             continue
         label = region.material
-        obj = xml.Object(len(objects) + 2, label or f"Region {len(objects)+1}", mesh=region.mesh())
+        obj = xml.Object(len(objects) + 2, label or f"Region {len(objects)+1}", mesh=region.mesh(),
+                         component=region.component)
         if label:
             index, color = palette.setdefault(label, (len(palette), region.color))
             if color != region.color:
                 raise ValueError(f"Conflicting display colors for {label}")
             obj.pid, obj.pindex = 1, index
         objects.append(obj)
+        nested = annotations is not None and region.component is not None
+        groups.setdefault(region.component if nested else obj.id, []).append(obj.id)
     if not objects:
         raise ValueError("No printable geometry for 3MF export")
     bases = [xml.Base(label, color) for label, (_, color) in palette.items()]
     materials = xml.BaseMaterials(1, bases) if bases else None
-    parts = xml.Components([xml.Component(o.id) for o in objects])
+    parts = []
+    for key, ids in groups.items():
+        if isinstance(key, str):
+            label = labels.get(key, {}).get("label") or key
+            objects.append(xml.Object(len(objects) + 2, label, component=key,
+                                      components=xml.Components([xml.Component(i) for i in ids])))
+            ids = [objects[-1].id]
+        parts.extend(xml.Component(i) for i in ids)
+    parts = xml.Components(parts)
     assembly = xml.Object(len(objects) + 2, name, components=parts)
     objects.append(assembly)
     items = [xml.BuildItem(assembly.id)]
     for i, ref in enumerate(references, 1):
         obj = xml.Object(assembly.id + i, ref.material or f"Reference {i}",
-                         type="model" if slicer_references else "other", mesh=ref.mesh())
+                         type="model" if slicer_references else "other", mesh=ref.mesh(),
+                         component=ref.component)
         objects.append(obj)
         if slicer_references:
             items.append(xml.BuildItem(obj.id, printable=0))
-    return xml.Model(xml.Resources(materials, objects), xml.Build(items))
+    return xml.Model(xml.Resources(materials, _to_xml(annotations), objects), xml.Build(items))
+
+
+def _to_xml(annotations):
+    if not annotations:
+        return None
+    ontology = annotations.get("ontology")
+    return xml.Annotations(
+        [xml.ComponentLabel(key, value.get("label"), json.dumps(value["data"]) if "data" in value else None)
+         for key, value in annotations.get("components", {}).items()],
+        [xml.OntologyNode(key, json.dumps(value)) for key, value in (ontology or {}).get("nodes", {}).items()],
+        [xml.OntologyEdge(*edge) for edge in (ontology or {}).get("edges", ())],
+        None if ontology is None else 1)
+
+
+def read_annotations(model):
+    """What a model says about its components, as plain data, or None::
+
+        {"components": {"power/C1": {"label": "C1", "data": {"value": "100nF"}}},
+         "ontology": {"edges": [["power/C1", "capacitor"]],
+                      "nodes": {"capacitor": {"symbol": "C"}}}}
+
+    An edge leads from a name to a broader one. Every part of this is optional.
+    """
+    found = model.resources.annotations
+    if found is None:
+        return None
+    result = {}
+    if found.components:
+        result["components"] = {
+            c.id: ({} if c.label is None else {"label": c.label})
+            | ({} if c.data is None else {"data": json.loads(c.data)}) for c in found.components}
+    if found.ontology:
+        result["ontology"] = {"edges": [[e.name, e.broader] for e in found.edges or ()],
+                              "nodes": {n.name: json.loads(n.data) for n in found.nodes or ()}}
+    return result
 
 
 def parse_xml(data):
@@ -84,9 +138,10 @@ def read_model(filename):
     return xml.SPEC.deserialize(root)[0]
 
 
-def write_3mf(regions, filename, *, name="Model", slicer_references=False):
+def write_3mf(regions, filename, *, name="Model", slicer_references=False, annotations=None):
     """Write a portable package with coordinates in millimetres."""
-    root = xml.SPEC.serialize(make_model(regions, name=name, slicer_references=slicer_references))
+    root = xml.SPEC.serialize(make_model(regions, name=name, slicer_references=slicer_references,
+                                         annotations=annotations))
     _write_package(root, filename)
 
 
