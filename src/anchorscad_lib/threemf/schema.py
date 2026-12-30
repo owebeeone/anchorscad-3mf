@@ -118,6 +118,7 @@ class Annotations:
 @xdatatree
 class Component:
     objectid: int = attr()
+    transform: str = attr(default=None)
 
 
 @xdatatree
@@ -158,7 +159,7 @@ class Build:
 
     @property
     def item(self):
-        """The primary printable assembly."""
+        """The first build item, regardless of printability."""
         return self.items[0]
 
 

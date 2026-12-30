@@ -70,7 +70,7 @@ The distribution is `anchorscad-3mf`. Import the library as
 | | `region.mesh()` | Validated vertex and index arrays wrapped in a schema mesh |
 | | `make_model(regions, name="Model", slicer_references=False, annotations=None)` | An in-memory XDataTrees model |
 | | `write_3mf(regions, filename, name="Model", slicer_references=False, annotations=None)` | A portable archive at the supplied path or binary stream |
-| | `read_model(filename)` | A model with resources and a build item |
+| | `read_model(filename)` | A model with resources and all build items |
 | | `read_annotations(model)` | What the file says about its components, as plain data, or `None`. Pass the same form to `annotations` to write it |
 | `.stl_to_3mf` | `indexed_mesh(triangles)` | Unique points and face indices from an array shaped `(N, 3, 3)` |
 | | `validate_regions(paths, regions)` | Checks solids and cross-material intersections, raising `ValueError` on failure |
@@ -98,7 +98,7 @@ For direct XML access, `anchorscad_lib.threemf.schema.SPEC.serialize(model)`
 returns an lxml element. Its `deserialize(element)` counterpart returns a
 model and parser status. The mesh collectors expose NumPy arrays through
 `obj.mesh.vertices.vertices` and `obj.mesh.triangles.triangles`.
-The build item references the assembly by `model.build.item.objectid`.
+For output from this writer, the first build item references the assembly by `model.build.item.objectid`.
 Each component references a mesh object by ID. Material bindings use a
 resource ID (`pid`) and a zero-based entry index (`pindex`).
 
@@ -179,14 +179,21 @@ The writer checks array shapes and indices. The caller is responsible for
 closed surfaces and non-overlapping materials. The writer replaces the target
 file. Use a new path to keep previous output.
 
-The file has one build item. Repeated material names share a resource and must
+The writer creates one printable build item. Repeated material names share a resource and must
 have the same RGB display colour. Distinct names may use the same colour.
 An unnamed region has no binding. Display colours do not select filament slots.
 See [the two-region example](https://github.com/owebeeone/anchorscad-3mf/blob/main/examples/portable.py).
 
 The XDataTrees schema adapts the mesh collectors from XDataTrees tests.
-The reader targets this writer's single printable assembly subset. It does not evaluate
-external meshes, apply transforms or preserve arbitrary vendor extensions
+The reader returns every build item in document order, including repeated
+instances and nonprintable references. Use `model.build.items` for the full list.
+`model.build.item` is a convenience for the first entry, which can be nonprintable.
+An omitted `printable` flag is represented by `None` and defaults to printable.
+Build items and nested components retain their `transform` strings. Consumers
+choose which instances to use and apply placements to the referenced meshes.
+
+The reader expects the model at `3D/3dmodel.model` and rejects unsupported
+required extensions. It does not resolve external meshes or preserve arbitrary vendor extensions
 through model reserialization. Use the project editor to retain slicer data.
 
 ## Nonprintable references

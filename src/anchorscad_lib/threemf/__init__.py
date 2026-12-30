@@ -1,4 +1,4 @@
-"""Read and write single-build portable meshes without a CAD or slicer runtime."""
+"""Read and write portable meshes without a CAD or slicer runtime."""
 from dataclasses import dataclass
 import json
 import re
@@ -126,16 +126,29 @@ def parse_xml(data):
 
 
 def read_model(filename):
-    """Read the portable single-build subset emitted by write_3mf."""
+    """Read core geometry and all build instances in document order.
+
+    Transforms are retained on items and components, not applied to vertices.
+    Consumers decide which instances to print, display or combine.
+    """
     with ZipFile(filename) as archive:
         root = parse_xml(archive.read("3D/3dmodel.model"))
     if root.tag != f"{{{xml.ns.xml}}}model":
         raise ValueError("Expected a 3MF core model")
-    items = root.findall("{*}build/{*}item")
-    if (root.get("requiredextensions") or not items or items[0].get("printable") == "0"
-            or any(item.get("printable") != "0" for item in items[1:])):
-        raise ValueError("Expected a single printable build item without required extensions")
-    return xml.SPEC.deserialize(root)[0]
+    if root.get("requiredextensions"):
+        raise ValueError("Unsupported required extensions in 3MF model")
+    build = root.find(f"{{{xml.ns.xml}}}build")
+    if build is None:
+        raise ValueError("Missing 3MF build")
+    # The schema exposes integer flags. XML booleans also allow true/false.
+    for item in build.findall(f"{{{xml.ns.xml}}}item"):
+        flag = item.get("printable")
+        if flag in ("true", "false"):
+            item.set("printable", "1" if flag == "true" else "0")
+    model = xml.SPEC.deserialize(root)[0]
+    if model.build.items is None:
+        model.build.items = []
+    return model
 
 
 def write_3mf(regions, filename, *, name="Model", slicer_references=False, annotations=None):

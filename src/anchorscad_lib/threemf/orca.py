@@ -135,7 +135,11 @@ class OrcaProject:
 
         model = make_model(regions, name=name, slicer_references=True)
         objects = {o.id: o for o in model.resources.objects}
-        assembly = objects[model.build.item.objectid]
+        # This template replacement writes one assembly and optional helpers.
+        printable = [item for item in model.build.items if item.printable != 0]
+        if len(printable) != 1:
+            raise ValueError("Orca template replacement requires one printable assembly")
+        assembly = objects[printable[0].objectid]
         parts = [objects[c.objectid] for c in assembly.components.entries]
         if any(p.pid is None for p in parts):
             raise ValueError("Each Orca region needs a material name")
@@ -164,7 +168,7 @@ class OrcaProject:
             if node.get("name") in ("Application", "BambuStudio:3mfVersion"):
                 root.insert(0, copy(node))
         config = etree.Element("config")
-        oid = str(model.build.item.objectid)
+        oid = str(assembly.id)
         obj = etree.SubElement(config, "object", id=oid)
         _set(obj, "name", name)
         _set(obj, "extruder", slots[parts[0].name])
