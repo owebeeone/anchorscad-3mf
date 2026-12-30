@@ -20,6 +20,9 @@ class Region:
     printable: bool = True
     component: str | None = None  # The id of the thing that it is part of.
 
+    # Optional sRGB bytes indexed by triangle, corner and RGB channel.
+    corner_colors: np.ndarray | None = None
+
     def mesh(self):
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", self.color):
             raise ValueError("Expected #RRGGBB color")
@@ -163,10 +166,44 @@ def read_model(filename):
     return model
 
 
+def _add_corner_colors(root, regions):
+    """Keep printable material assignments independent of surface colours."""
+    ns = "http://schemas.microsoft.com/3dmanufacturing/material/2015/02"
+    resources = root.find("{*}resources")
+    # make_model emits the printable meshes first, then reference meshes.
+    meshes = resources.findall("{*}object/{*}mesh")
+    ordered = [r for r in regions if r.printable] + [r for r in regions if not r.printable]
+    next_id = 1 + max(int(obj.get("id")) for obj in resources.findall("{*}object"))
+    for region, mesh in zip(ordered, meshes, strict=True):
+        if region.corner_colors is None:
+            continue
+        rgb = np.asarray(region.corner_colors)
+        if rgb.dtype != np.uint8 or rgb.shape != (len(region.triangles), 3, 3):
+            raise ValueError("Expected uint8 RGB for each triangle corner")
+        # A palette per mesh avoids introducing extra seams in its topology.
+        packed = rgb.astype(np.uint32) @ np.array([65536, 256, 1], dtype=np.uint32)
+        palette, indices = np.unique(packed, return_inverse=True)
+        group = etree.Element(f"{{{ns}}}colorgroup", id=str(next_id), nsmap={"m": ns})
+        resources.insert(0, group)
+        for color in palette:
+            etree.SubElement(group, f"{{{ns}}}color", color=f"#{color:06X}")
+        triangles = mesh.find("{*}triangles")
+        for tri, (a, b, c) in zip(triangles, indices.reshape(-1, 3), strict=True):
+            tri.set("pid", str(next_id))
+            tri.set("p1", str(a))
+            if a != b or a != c:
+                tri.set("p2", str(b))
+                tri.set("p3", str(c))
+        next_id += 1
+
+
 def write_3mf(regions, filename, *, name="Model", slicer_references=False, annotations=None):
     """Write a portable package with coordinates in millimetres."""
+    regions = list(regions)
     root = xml.SPEC.serialize(make_model(regions, name=name, slicer_references=slicer_references,
                                          annotations=annotations))
+    if any(r.corner_colors is not None for r in regions):
+        _add_corner_colors(root, regions)
     _write_package(root, filename)
 
 

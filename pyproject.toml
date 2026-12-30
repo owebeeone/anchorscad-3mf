@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "anchorscad-3mf"
-version = "0.4.0"
+version = "0.4.1"
 description = "Python library and CLI for multi-material 3MF files, STL conversion and OrcaSlicer projects"
 readme = "README.md"
 requires-python = ">=3.10"

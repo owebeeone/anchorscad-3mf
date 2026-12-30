@@ -66,7 +66,7 @@ The distribution is `anchorscad-3mf`. Import the library as
 
 | Module | Call | Result |
 | --- | --- | --- |
-| `anchorscad_lib.threemf` | `Region(vertices, triangles, material=None, color="#B0B0B0", printable=True, component=None)` | One indexed mesh with optional material identity and component id |
+| `anchorscad_lib.threemf` | `Region(vertices, triangles, material=None, color="#B0B0B0", printable=True, component=None, corner_colors=None)` | One indexed mesh with optional material identity and component id |
 | | `region.mesh()` | Validated vertex and index arrays wrapped in a schema mesh |
 | | `make_model(regions, name="Model", slicer_references=False, annotations=None)` | An in-memory XDataTrees model |
 | | `write_3mf(regions, filename, name="Model", slicer_references=False, annotations=None)` | A portable archive at the supplied path or binary stream |
@@ -183,6 +183,17 @@ The writer creates one printable build item. Repeated material names share a res
 have the same RGB display colour. Distinct names may use the same colour.
 An unnamed region has no binding. Display colours do not select filament slots.
 See [the two-region example](https://github.com/owebeeone/anchorscad-3mf/blob/main/examples/portable.py).
+
+For a multicolour surface, pass `corner_colors` to `Region` as a NumPy
+`uint8` array of shape `(triangle_count, 3, 3)`. Each triangle has three
+sRGB triples in vertex order. For example, `vertex_rgb[faces]` gives the
+corner colours for a mesh with one RGB value per vertex. Adjacent triangles
+can use different colours at a shared vertex without splitting the geometry.
+
+`write_3mf` stores these colours in [3MF Materials colour groups](https://github.com/3MFConsortium/spec_materials/blob/master/3MF%20Materials%20Extension.md)
+for printable and reference meshes. Viewers without this extension may show
+only the base colour. The core geometry reader, in-memory schema and Orca
+template workflow do not round-trip these optional colour groups.
 
 The XDataTrees schema adapts the mesh collectors from XDataTrees tests.
 The reader returns every build item in document order, including repeated
