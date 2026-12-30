@@ -68,3 +68,34 @@ def test_empty_build(tmp_path):
 def test_xml_boolean_flags(tmp_path):
     model = read_build(tmp_path, '<item objectid="1" printable="false"/><item objectid="2" printable="true"/>')
     assert [item.printable for item in model.build.items] == [0, 1]
+
+
+def test_transformed_instances(tmp_path):
+    from anchorscad_lib.threemf import mesh_instances
+
+    model = read_build(tmp_path, f'<item objectid="2" transform="{MOVE}"/><item objectid="2" printable="0"/>')
+    first, second = mesh_instances(model)
+    assert first[1] is second[1] is model.resources.objects[0]
+    assert (first[2] @ [1, 0, 0, 1]).tolist() == [10, 21, 30, 1]
+    assert (second[2] @ [1, 0, 0, 1]).tolist() == [0, 1, 0, 1]
+    assert second[0].printable == 0
+
+
+@pytest.mark.parametrize("item,reason", [
+    ('<item objectid="3"/>', "Missing"),
+    ('<item objectid="2" transform="1 2"/>', "transform"),
+])
+def test_invalid_instance(tmp_path, item, reason):
+    from anchorscad_lib.threemf import mesh_instances
+
+    with pytest.raises(ValueError, match=reason):
+        list(mesh_instances(read_build(tmp_path, item)))
+
+
+def test_cycle(tmp_path):
+    from anchorscad_lib.threemf import mesh_instances
+
+    model = read_build(tmp_path, '<item objectid="2"/>')
+    model.resources.objects[1].components.entries[0].objectid = 2
+    with pytest.raises(ValueError, match="Cyclic"):
+        list(mesh_instances(model))

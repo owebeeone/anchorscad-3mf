@@ -192,8 +192,23 @@ An omitted `printable` flag is represented by `None` and defaults to printable.
 Build items and nested components retain their `transform` strings. Consumers
 choose which instances to use and apply placements to the referenced meshes.
 
-The reader expects the model at `3D/3dmodel.model` and rejects unsupported
-required extensions. It does not resolve external meshes or preserve arbitrary vendor extensions
+Use `mesh_instances(model)` to resolve nested components without flattening
+the original model. It yields the build item, referenced mesh object and
+a 4×4 placement matrix for each occurrence, including nonprintable items.
+The matrix multiplies column vectors and uses the model's units.
+
+```python
+from anchorscad_lib.threemf import mesh_instances, read_model
+
+model = read_model("assembly.3mf")
+for item, obj, matrix in mesh_instances(model):
+    points = obj.mesh.vertices.vertices
+    placed = points @ matrix[:3, :3].T + matrix[:3, 3]
+    print(obj.id, model.unit, placed.min(axis=0), placed.max(axis=0))
+```
+
+The reader follows the package's model relationship, falling back to
+`3D/3dmodel.model`, and rejects unsupported required extensions. It does not resolve external meshes or preserve arbitrary vendor extensions
 through model reserialization. Use the project editor to retain slicer data.
 
 ## Nonprintable references

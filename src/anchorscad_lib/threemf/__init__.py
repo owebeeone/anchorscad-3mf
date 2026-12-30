@@ -8,6 +8,7 @@ from lxml import etree
 import numpy as np
 
 from . import schema as xml
+from .instances import mesh_instances
 
 
 @dataclass(frozen=True)
@@ -132,7 +133,18 @@ def read_model(filename):
     Consumers decide which instances to print, display or combine.
     """
     with ZipFile(filename) as archive:
-        root = parse_xml(archive.read("3D/3dmodel.model"))
+        part = "3D/3dmodel.model"
+        if "_rels/.rels" in archive.namelist():
+            relationships = parse_xml(archive.read("_rels/.rels"))
+            for rel in relationships:
+                if rel.get("Type") == "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel":
+                    if rel.get("TargetMode") == "External":
+                        raise ValueError("External 3MF model relationships are unsupported")
+                    part = rel.get("Target", "").lstrip("/")
+                    break
+        if part not in archive.namelist():
+            raise ValueError(f"Missing 3MF model part {part}")
+        root = parse_xml(archive.read(part))
     if root.tag != f"{{{xml.ns.xml}}}model":
         raise ValueError("Expected a 3MF core model")
     if root.get("requiredextensions"):
