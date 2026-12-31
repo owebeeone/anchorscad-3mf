@@ -137,6 +137,7 @@ class Object:
     mesh: Mesh = child(ename="mesh", default=None)
     components: Components = child(ename="components", default=None)
     component: str = xfield(ftype=Attribute, xmlns=ns.ad, default=None, doc="Component id")
+    part: str = xfield(ftype=Attribute, xmlns=ns.ad, default=None, doc="Name of the physical piece")
 
 
 @xdatatree
@@ -173,7 +174,7 @@ class Model:
 class _Spec(XmlSerializationSpec):
     def serialize(self, *args, **kwds):
         root = super().serialize(*args, **kwds)
-        etree.cleanup_namespaces(root)  # Only models with components need "ad".
+        etree.cleanup_namespaces(root)  # Only models with components or parts need "ad".
         return root
 
 

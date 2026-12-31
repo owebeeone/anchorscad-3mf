@@ -22,6 +22,7 @@ class Region:
 
     # Optional sRGB bytes indexed by triangle, corner and RGB channel.
     corner_colors: np.ndarray | None = None
+    part: str | None = None  # The name of the physical piece that it belongs to.
 
     def mesh(self):
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", self.color):
@@ -52,7 +53,7 @@ def make_model(regions, *, name="Model", slicer_references=False, annotations=No
             continue
         label = region.material
         obj = xml.Object(len(objects) + 2, label or f"Region {len(objects)+1}", mesh=region.mesh(),
-                         component=region.component)
+                         component=region.component, part=region.part)
         if label:
             index, color = palette.setdefault(label, (len(palette), region.color))
             if color != region.color:
@@ -80,7 +81,7 @@ def make_model(regions, *, name="Model", slicer_references=False, annotations=No
     for i, ref in enumerate(references, 1):
         obj = xml.Object(assembly.id + i, ref.material or f"Reference {i}",
                          type="model" if slicer_references else "other", mesh=ref.mesh(),
-                         component=ref.component)
+                         component=ref.component, part=ref.part)
         objects.append(obj)
         if slicer_references:
             items.append(xml.BuildItem(obj.id, printable=0))

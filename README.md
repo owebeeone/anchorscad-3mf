@@ -66,7 +66,7 @@ The distribution is `anchorscad-3mf`. Import the library as
 
 | Module | Call | Result |
 | --- | --- | --- |
-| `anchorscad_lib.threemf` | `Region(vertices, triangles, material=None, color="#B0B0B0", printable=True, component=None, corner_colors=None)` | One indexed mesh with optional material identity and component id |
+| `anchorscad_lib.threemf` | `Region(vertices, triangles, material=None, color="#B0B0B0", printable=True, component=None, corner_colors=None, part=None)` | One indexed mesh with optional material identity, component id and part name |
 | | `region.mesh()` | Validated vertex and index arrays wrapped in a schema mesh |
 | | `make_model(regions, name="Model", slicer_references=False, annotations=None)` | An in-memory XDataTrees model |
 | | `write_3mf(regions, filename, name="Model", slicer_references=False, annotations=None)` | A portable archive at the supplied path or binary stream |

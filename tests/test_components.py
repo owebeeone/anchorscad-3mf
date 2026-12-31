@@ -44,3 +44,12 @@ def test_without_components(tmp_path, notes):
     assert read_annotations(model) == notes
     assert len(model.resources.objects) == 2
     assert (b"xmlns:ad" in ZipFile(tmp_path / "a.3mf").read("3D/3dmodel.model")) == (notes is not None)
+
+
+def test_parts(tmp_path):
+    write_3mf([Region(V, F, "Body", part="base"), Region(V + 3, F, "Body", part='lid "é"'), Region(V + 6, F),
+               Region(V + 9, F, "Guide", printable=False, part="lid")], tmp_path / "a.3mf")
+    objects = [o for o in read_model(tmp_path / "a.3mf").resources.objects if o.mesh]
+    assert [o.part for o in objects] == ["base", 'lid "é"', None, "lid"]
+    root = ZipFile(tmp_path / "a.3mf").read("3D/3dmodel.model")
+    assert b"requiredextensions" not in root
